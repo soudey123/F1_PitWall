@@ -1,0 +1,13 @@
+run = "bash deploy.sh"
+language = "python3"
+entrypoint = "deploy.sh"
+
+[nix]
+channel = "stable-23_11"
+
+[env]
+PYTHONPATH = "/home/runner/${REPL_SLUG}/backend"
+
+[[ports]]
+localPort = 8080
+externalPort = 80

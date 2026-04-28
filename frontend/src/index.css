@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --color-f1-red: #E10600;
+  --color-f1-red-dark: #B80500;
+  --color-bg-primary: #0D0D0D;
+  --color-bg-secondary: #1A1A1A;
+  --color-bg-tertiary: #242424;
+  --color-bg-card: #1A1A1A;
+  --color-border: #333333;
+  --color-text-primary: #FFFFFF;
+  --color-text-secondary: #A0A0A0;
+  --color-text-muted: #666666;
+  --color-tyre-soft: #E53E3E;
+  --color-tyre-medium: #ECC94B;
+  --color-tyre-hard: #FFFFFF;
+  --color-tyre-inter: #48BB78;
+  --color-tyre-wet: #4299E1;
+  --color-green: #48BB78;
+  --color-red-flag: #E10600;
+  --color-yellow-flag: #ECC94B;
+  --color-sc-yellow: #F6AD55;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  background-color: var(--color-bg-primary);
+  color: var(--color-text-primary);
+}
+
+#root {
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+}
+
+@keyframes pulse-live {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+.animate-pulse-live {
+  animation: pulse-live 1.5s ease-in-out infinite;
+}
