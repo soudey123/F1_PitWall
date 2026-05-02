@@ -32,7 +32,7 @@ export default function WikiPage() {
         <div>
           <h1 className="text-2xl font-bold">Team & Driver Wiki</h1>
           <p className="text-text-secondary text-sm mt-1">
-            2026 season — all 10 constructors &amp; current driver roster
+            2026 season — all 11 constructors &amp; current driver roster
           </p>
         </div>
         <input

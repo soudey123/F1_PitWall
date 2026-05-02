@@ -14,8 +14,8 @@ export const CAR_IMAGES: Record<string, string> = {
   williams:     `${F1_CDN}/teams/2025/williams.png`,
   haas:         `${F1_CDN}/teams/2025/haas.png`,
   rb:           `${F1_CDN}/teams/2025/rb.png`,
-  audi:         `${F1_CDN}/teams/2025/kick-sauber.png`,  // Sauber → Audi
-  cadillac:     "",  // new team, no F1 asset — falls back to SVG
+  audi:         `${F1_CDN}/teams/2025/kick-sauber.png`,
+  cadillac:     "https://media.formula1.com/image/upload/c_lfill,w_1320/q_auto/v1740000001/common/f1/2026/cadillac/2026cadillaccarright.webp",
 };
 
 // Driver portrait (seated in cockpit / official headshot)
