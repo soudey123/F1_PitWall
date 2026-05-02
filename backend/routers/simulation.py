@@ -14,6 +14,7 @@ from fastapi import APIRouter, Request, HTTPException
 
 from cache import cache
 from config import OPENF1_BASE_URL
+from openf1_auth import auth_headers
 
 router = APIRouter()
 
@@ -78,11 +79,12 @@ def _to_t(iso: str, t0: datetime) -> int:
 
 
 async def _fetch(client, url: str, retries: int = 3, backoff: float = 3.0,
-                 timeout: float = 90.0, raise_on_error: bool = False) -> list:
+                 timeout: float = 90.0, raise_on_error: bool = False,
+                 headers: dict | None = None) -> list:
     resp = None
     for attempt in range(retries):
         try:
-            resp = await client.get(url, timeout=timeout)
+            resp = await client.get(url, timeout=timeout, headers=headers or {})
         except Exception:
             await asyncio.sleep(backoff)
             continue
@@ -117,11 +119,15 @@ async def _build_and_cache(session_key: int, client) -> None:
     try:
         cfg = RACE_CONFIG[session_key]
 
+        # Fetch auth headers once — token is cached/refreshed automatically
+        hdrs = await auth_headers(client)
+
         # 1. Drivers (raise on error so the except block caches a proper error state)
         drivers_raw = await _fetch(
             client,
             f"{OPENF1_BASE_URL}/drivers?session_key={session_key}",
             raise_on_error=True,
+            headers=hdrs,
         )
         driver_map: dict[int, dict] = {}
         for d in drivers_raw:
@@ -139,6 +145,7 @@ async def _build_and_cache(session_key: int, client) -> None:
             f"&driver_number={cfg['outline_driver']}"
             f"&date>{cfg['outline_start']}"
             f"&date<{cfg['outline_end']}",
+            headers=hdrs,
         )
         track_outline = [
             {"x": int(p["x"]), "y": int(p["y"])}
@@ -151,6 +158,7 @@ async def _build_and_cache(session_key: int, client) -> None:
             f"{OPENF1_BASE_URL}/laps"
             f"?session_key={session_key}"
             f"&driver_number={cfg['outline_driver']}",
+            headers=hdrs,
         )
         race_laps = sorted(
             [l for l in laps_raw if l.get("lap_number", 0) >= 1 and l.get("date_start")],
@@ -168,6 +176,7 @@ async def _build_and_cache(session_key: int, client) -> None:
         pos_raw = await _fetch(
             client,
             f"{OPENF1_BASE_URL}/position?session_key={session_key}",
+            headers=hdrs,
         )
         position_events: list[dict] = []
         for rec in sorted(pos_raw, key=lambda r: r.get("date", "")):
@@ -181,6 +190,7 @@ async def _build_and_cache(session_key: int, client) -> None:
         pit_raw = await _fetch(
             client,
             f"{OPENF1_BASE_URL}/pit?session_key={session_key}",
+            headers=hdrs,
         )
         pit_stops: list[dict] = []
         for rec in pit_raw:
@@ -215,6 +225,7 @@ async def _build_and_cache(session_key: int, client) -> None:
                 f"&driver_number={num}"
                 f"&date>{cfg['race_start_approx']}"
                 f"&date<{cfg['race_end_approx']}",
+                headers=hdrs,
             )
             last_bucket = -1
             for p in sorted(pts, key=lambda x: x.get("date", "")):
