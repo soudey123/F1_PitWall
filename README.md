@@ -73,7 +73,7 @@ npm install
 npm run dev
 ```
 
-Open https://Formula1-Pitlane-Racing.replit.app(https://Formula1-Pitlane-Racing.replit.app) in your browser.
+Open [https://Formula1-Pitlane-Racing.replit.app](https://Formula1-Pitlane-Racing.replit.app) in your browser.
 
 > **Note:** The race simulation page fetches ~2 hours of GPS data from OpenF1 on first load (~90 s). It is cached for 24 hours after that.
 
