@@ -402,20 +402,32 @@ export default function SimulationPage() {
       {loading && (
         <div className="flex flex-col items-center justify-center flex-1 gap-4 py-16">
           <div className="w-12 h-12 rounded-full border-4 border-f1-red border-t-transparent animate-spin" />
-          <div className="text-center max-w-xs">
+          <div className="text-center max-w-sm">
             <p className="text-text-secondary text-sm">
-              Loading full race data from OpenF1…
+              Fetching race data from OpenF1…
             </p>
             <p className="text-text-muted text-xs mt-1">
-              Fetching 78 laps of GPS + race positions. First load takes ~60–90 s. Cached 24 h after.
+              78 laps of GPS + positions. First load takes ~60–90 s, then cached for 24 h.
+            </p>
+            <p className="text-text-muted text-xs mt-1">
+              If there is a live F1 session in progress, OpenF1 restricts historical data access until it ends.
             </p>
           </div>
         </div>
       )}
 
       {error && !loading && (
-        <div className="mx-4 md:mx-8 my-3 bg-red-900/30 border border-red-700 rounded-xl px-4 py-3 text-red-300 text-sm">
-          Failed to load simulation: {error}. Refresh to try again — OpenF1 may be temporarily unavailable.
+        <div className="mx-4 md:mx-8 my-3 bg-red-900/30 border border-red-700 rounded-xl px-4 py-4 text-sm">
+          <p className="text-red-300 font-semibold mb-1">Could not load simulation data</p>
+          <p className="text-red-400/80 text-xs mb-3">{error}</p>
+          {error.toLowerCase().includes("401") || error.toLowerCase().includes("restricted") || error.toLowerCase().includes("live") ? (
+            <p className="text-yellow-300/80 text-xs">
+              OpenF1 restricts access to historical session data while a live F1 session is in progress.
+              The data will automatically retry in 5 minutes, or you can refresh the page once the session ends.
+            </p>
+          ) : (
+            <p className="text-red-400/60 text-xs">OpenF1 may be temporarily unavailable. Refresh to try again.</p>
+          )}
         </div>
       )}
 

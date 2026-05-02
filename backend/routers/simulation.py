@@ -78,7 +78,7 @@ def _to_t(iso: str, t0: datetime) -> int:
 
 
 async def _fetch(client, url: str, retries: int = 3, backoff: float = 3.0,
-                 timeout: float = 90.0) -> list:
+                 timeout: float = 90.0, raise_on_error: bool = False) -> list:
     resp = None
     for attempt in range(retries):
         try:
@@ -86,10 +86,22 @@ async def _fetch(client, url: str, retries: int = 3, backoff: float = 3.0,
         except Exception:
             await asyncio.sleep(backoff)
             continue
-        if resp.status_code != 429:
-            break
-        await asyncio.sleep(backoff * (attempt + 1))
-    if resp is None or resp.status_code != 200:
+        if resp.status_code == 429:
+            await asyncio.sleep(backoff * (attempt + 1))
+            continue
+        break
+    if resp is None:
+        if raise_on_error:
+            raise RuntimeError("OpenF1 API unreachable after retries")
+        return []
+    if resp.status_code != 200:
+        if raise_on_error:
+            try:
+                body = resp.json()
+                detail = body.get("detail", str(body))
+            except Exception:
+                detail = resp.text[:300] or f"HTTP {resp.status_code}"
+            raise RuntimeError(f"OpenF1 API returned {resp.status_code}: {detail}")
         return []
     try:
         return resp.json()
@@ -105,15 +117,19 @@ async def _build_and_cache(session_key: int, client) -> None:
     try:
         cfg = RACE_CONFIG[session_key]
 
-        # 1. Drivers
-        drivers_raw = await _fetch(client, f"{OPENF1_BASE_URL}/drivers?session_key={session_key}")
+        # 1. Drivers (raise on error so the except block caches a proper error state)
+        drivers_raw = await _fetch(
+            client,
+            f"{OPENF1_BASE_URL}/drivers?session_key={session_key}",
+            raise_on_error=True,
+        )
         driver_map: dict[int, dict] = {}
         for d in drivers_raw:
             n = d.get("driver_number")
             if n and n not in driver_map:
                 driver_map[n] = d
         if not driver_map:
-            return
+            raise RuntimeError("No driver data returned from OpenF1 for this session")
 
         # 2. Track outline
         outline_raw = await _fetch(
@@ -271,8 +287,8 @@ async def _build_and_cache(session_key: int, client) -> None:
         cache.set(cache_key, payload, ttl=86400)
 
     except Exception as e:
-        # Store error so frontend can surface it
-        cache.set(cache_key, {"status": "error", "detail": str(e)}, ttl=60)
+        # Store error so frontend can surface it; 5 min TTL so it retries automatically
+        cache.set(cache_key, {"status": "error", "detail": str(e)}, ttl=300)
     finally:
         _in_progress.pop(session_key, None)
 
