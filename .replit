@@ -1,9 +1,10 @@
 run = "bash deploy.sh"
 language = "python3"
 entrypoint = "deploy.sh"
+modules = ["nodejs-20", "python-3.12", "web", "bash"]
 
 [nix]
-channel = "stable-23_11"
+channel = "stable-25_05"
 
 [env]
 PYTHONPATH = "/home/runner/${REPL_SLUG}/backend"
