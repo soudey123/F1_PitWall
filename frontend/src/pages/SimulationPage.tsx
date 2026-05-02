@@ -5,6 +5,17 @@ import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 interface Position { x: number; y: number }
 interface Frame    { t: number; positions: Record<string, Position> }
 
+interface SessionMeta {
+  session_key: number;
+  name: string;
+  circuit: string;
+  country: string;
+  date: string;
+  winner: string;
+  laps: number;
+  description: string;
+}
+
 interface DriverInfo {
   number: number;
   code: string;
@@ -28,6 +39,7 @@ interface PitStop {
 
 interface SimulationData {
   status?: string;
+  detail?: string;
   session_key: number;
   name: string;
   t0_iso: string;
@@ -45,7 +57,7 @@ interface SimulationData {
 
 type Speed = 0.5 | 1 | 5 | 10 | 30 | 60;
 const SPEEDS: Speed[] = [0.5, 1, 5, 10, 30, 60];
-const TICK_MS = 100; // playback tick interval
+const TICK_MS = 100;
 const SVG_W = 700;
 const SVG_H = 500;
 const PAD = 36;
@@ -69,7 +81,7 @@ function norm(v: number, min: number, max: number, a: number, b: number) {
 function toSvg(p: Position, b: ReturnType<typeof buildBounds>) {
   return {
     sx: norm(p.x, b.minX, b.maxX, PAD, SVG_W - PAD),
-    sy: norm(p.y, b.minY, b.maxY, SVG_H - PAD, PAD), // Y flipped
+    sy: norm(p.y, b.minY, b.maxY, SVG_H - PAD, PAD),
   };
 }
 
@@ -82,7 +94,10 @@ function fmtTime(s: number) {
     : `${m}:${String(sec).padStart(2, "0")}`;
 }
 
-// Binary-search for the GPS frame at or before T
+function fmtDate(iso: string) {
+  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
 function findFrame(frames: Frame[], t: number): Frame | null {
   if (!frames.length) return null;
   let lo = 0, hi = frames.length - 1;
@@ -91,6 +106,64 @@ function findFrame(frames: Frame[], t: number): Frame | null {
     if (frames[mid].t <= t) lo = mid; else hi = mid - 1;
   }
   return frames[lo].t <= t ? frames[lo] : null;
+}
+
+// ── RacePicker ────────────────────────────────────────────────────────────────
+
+function RacePicker({
+  sessions,
+  selectedKey,
+  onSelect,
+  loadedKeys,
+}: {
+  sessions: SessionMeta[];
+  selectedKey: number;
+  onSelect: (key: number) => void;
+  loadedKeys: Set<number>;
+}) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  return (
+    <div className="mx-4 md:mx-8 mb-3">
+      <div className="flex items-center gap-2 mb-2">
+        <span className="text-xs font-semibold uppercase tracking-wider text-text-muted">
+          Select Race
+        </span>
+        <span className="text-xs text-text-muted/60">— {sessions.length} races available</span>
+      </div>
+      <div ref={scrollRef} className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
+        {sessions.map(s => {
+          const isSelected = s.session_key === selectedKey;
+          const isLoaded = loadedKeys.has(s.session_key);
+          return (
+            <button
+              key={s.session_key}
+              onClick={() => onSelect(s.session_key)}
+              className={`flex-shrink-0 rounded-xl border px-3 py-2 text-left transition-all ${
+                isSelected
+                  ? "border-f1-red bg-f1-red/10 shadow-[0_0_12px_rgba(229,0,45,0.2)]"
+                  : "border-border bg-bg-secondary hover:border-border/80 hover:bg-bg-tertiary"
+              }`}
+              style={{ minWidth: 140, maxWidth: 160 }}
+            >
+              <div className="flex items-center justify-between mb-0.5">
+                <span className={`text-[10px] font-bold uppercase tracking-wider ${isSelected ? "text-f1-red" : "text-text-muted"}`}>
+                  {s.country}
+                </span>
+                {isLoaded && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-green-400 flex-shrink-0" title="Cached" />
+                )}
+              </div>
+              <p className={`text-xs font-bold leading-tight truncate ${isSelected ? "text-white" : "text-text-secondary"}`}>
+                {s.name.replace("2024 ", "").replace(" Grand Prix", " GP")}
+              </p>
+              <p className="text-[10px] text-text-muted mt-0.5 truncate">{s.winner}</p>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 // ── TrackMap ──────────────────────────────────────────────────────────────────
@@ -120,17 +193,12 @@ function TrackMap({
       className="w-full h-full"
       style={{ background: "#0D0D0D", borderRadius: "0.75rem" }}
     >
-      {/* Track glow */}
       <polyline points={outlinePts} stroke="#333" strokeWidth="18"
         fill="none" strokeLinejoin="round" strokeLinecap="round" />
-      {/* Track surface */}
       <polyline points={outlinePts} stroke="#222" strokeWidth="9"
         fill="none" strokeLinejoin="round" strokeLinecap="round" />
-      {/* Centre line */}
       <polyline points={outlinePts} stroke="#444" strokeWidth="1"
         fill="none" strokeLinejoin="round" strokeLinecap="round" strokeDasharray="6 8" />
-
-      {/* Cars */}
       {frame && Object.entries(frame.positions).map(([numStr, pos]) => {
         const { sx, sy } = toSvg(pos, bounds);
         const d = driverMap[numStr];
@@ -168,9 +236,6 @@ function RaceOrderPanel({
     () => Object.fromEntries(drivers.map(d => [String(d.number), d])),
     [drivers],
   );
-
-  // Build ordered list — always all 20 drivers, using startPositions as fallback
-  // before their first race position event fires (e.g. at t=0 before t=14 events).
   const ordered = useMemo(() => {
     return drivers
       .map(d => {
@@ -199,25 +264,17 @@ function RaceOrderPanel({
             <li key={key}
               className={`flex items-center gap-2 px-3 py-1.5 text-xs transition-colors ${inPit ? "bg-yellow-500/5" : ""}`}
             >
-              {/* Position */}
               <span className={`w-5 text-center font-bold tabular-nums text-xs shrink-0 ${pos === 1 ? "text-yellow-400" : pos === 2 ? "text-slate-300" : pos === 3 ? "text-orange-400" : "text-text-muted"}`}>
                 {pos > 0 ? pos : "—"}
               </span>
-              {/* Team colour dot */}
               <span className="w-2 h-2 rounded-full shrink-0" style={{ background: `#${d.color}` }} />
-              {/* Code */}
               <span className="font-mono font-bold w-8 shrink-0" style={{ color: `#${d.color}` }}>
                 {d.code}
               </span>
-              {/* Team name (truncated) */}
               <span className="text-text-muted truncate flex-1 text-xs">{d.team}</span>
-              {/* PIT badge */}
               {inPit && (
-                <span className="text-yellow-400 text-xs font-bold shrink-0 bg-yellow-400/10 px-1 rounded">
-                  PIT
-                </span>
+                <span className="text-yellow-400 text-xs font-bold shrink-0 bg-yellow-400/10 px-1 rounded">PIT</span>
               )}
-              {/* Position delta */}
               {pos > 0 && delta !== 0 && (
                 <span className={`text-xs font-bold shrink-0 ${delta > 0 ? "text-green-400" : "text-red-400"}`}>
                   {delta > 0 ? `▲${delta}` : `▼${Math.abs(delta)}`}
@@ -234,31 +291,49 @@ function RaceOrderPanel({
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
 export default function SimulationPage() {
+  const [sessions, setSessions] = useState<SessionMeta[]>([]);
+  const [selectedKey, setSelectedKey] = useState<number>(9523);
+  const [loadedKeys, setLoadedKeys] = useState<Set<number>>(new Set());
+
   const [data, setData] = useState<SimulationData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
-  const [currentT, setCurrentT] = useState(0);   // seconds from race start
+  const [currentT, setCurrentT] = useState(0);
   const [speed, setSpeed] = useState<Speed>(10);
   const [activeTab, setActiveTab] = useState<"map" | "order">("map");
 
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  // ── Fetch (with polling while backend builds the cache) ────────────────────
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  // ── Fetch sessions list ────────────────────────────────────────────────────
   useEffect(() => {
+    fetch("/api/simulation/sessions")
+      .then(r => r.json())
+      .then(setSessions)
+      .catch(() => {});
+  }, []);
+
+  // ── Fetch selected race (with polling) ────────────────────────────────────
+  useEffect(() => {
+    if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
+    setData(null);
+    setLoading(true);
+    setError(null);
+    setIsPlaying(false);
+    setCurrentT(0);
+
     let cancelled = false;
 
     const attempt = () => {
-      fetch("/api/simulation/race/9523")
-        .then(r => { if (!r.ok) throw new Error(`${r.status}`); return r.json() as Promise<SimulationData>; })
+      fetch(`/api/simulation/race/${selectedKey}`)
+        .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json() as Promise<SimulationData>; })
         .then(d => {
           if (cancelled) return;
-          if (d.status === "loading") return; // keep polling
+          if (d.status === "loading") return;
           if (d.status === "error") {
-            setError((d as unknown as { detail?: string }).detail ?? "Failed to load simulation data");
+            setError(d.detail ?? "Failed to load simulation data");
             setLoading(false);
             if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
             return;
@@ -266,6 +341,7 @@ export default function SimulationPage() {
           setData(d);
           setCurrentT(0);
           setLoading(false);
+          setLoadedKeys(prev => new Set([...prev, selectedKey]));
           if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
         })
         .catch((e: Error) => {
@@ -283,13 +359,12 @@ export default function SimulationPage() {
       cancelled = true;
       if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
     };
-  }, []);
+  }, [selectedKey]);
 
   // ── Playback ───────────────────────────────────────────────────────────────
   useEffect(() => {
     if (tickRef.current) { clearInterval(tickRef.current); tickRef.current = null; }
     if (!isPlaying || !data) return;
-
     const advance = (speed * TICK_MS) / 1000;
     tickRef.current = setInterval(() => {
       setCurrentT(t => {
@@ -305,18 +380,22 @@ export default function SimulationPage() {
     setCurrentT(Number(e.target.value));
   }, []);
 
+  // ── Session change ─────────────────────────────────────────────────────────
+  const handleSelectSession = useCallback((key: number) => {
+    if (key === selectedKey) return;
+    setSelectedKey(key);
+  }, [selectedKey]);
+
   // ── Derived values ─────────────────────────────────────────────────────────
   const bounds = useMemo(() => data ? buildBounds(data.track_outline) : null, [data]);
   const currentFrame = useMemo(() => data ? findFrame(data.frames, currentT) : null, [data, currentT]);
 
-  // Lap counter
   const currentLap = useMemo(() => {
     if (!data?.lap_timestamps.length) return 1;
     const done = data.lap_timestamps.filter(ts => ts <= currentT).length;
     return Math.min(Math.max(done, 1), data.total_laps);
   }, [data, currentT]);
 
-  // Race positions at currentT (O(n) scan — typically < 2000 events)
   const racePositions = useMemo<Record<string, number>>(() => {
     if (!data) return {};
     const pos: Record<string, number> = {};
@@ -327,7 +406,6 @@ export default function SimulationPage() {
     return pos;
   }, [data, currentT]);
 
-  // Starting grid positions (first position event for each driver)
   const startPositions = useMemo<Record<string, number>>(() => {
     if (!data) return {};
     const pos: Record<string, number> = {};
@@ -337,7 +415,6 @@ export default function SimulationPage() {
     return pos;
   }, [data]);
 
-  // Drivers currently in pit lane
   const pitDrivers = useMemo<Set<string>>(() => {
     if (!data) return new Set();
     return new Set(
@@ -349,23 +426,21 @@ export default function SimulationPage() {
 
   const isFinished = data ? (currentLap >= data.total_laps || currentT >= data.duration_s) : false;
 
-  // ── Session meta card ──────────────────────────────────────────────────────
-  const SESSION_META = { circuit: "Circuit de Monaco", date: "26 May 2024", winner: "Charles Leclerc", laps: 78 };
+  const sessionMeta = sessions.find(s => s.session_key === selectedKey);
 
   return (
     <div className="flex flex-col min-h-full text-text-primary select-none">
 
       {/* Header */}
-      <div className="px-4 pt-5 pb-2 md:px-8 flex items-end justify-between">
+      <div className="px-4 pt-5 pb-3 md:px-8 flex items-end justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">
             <span className="text-f1-red">Race</span> Simulation
           </h1>
           <p className="text-text-secondary text-xs mt-0.5">
-            Real OpenF1 GPS telemetry replay — {SESSION_META.circuit}
+            Real OpenF1 GPS telemetry replay — 2024 Season
           </p>
         </div>
-        {/* Lap counter */}
         {data && (
           <div className="text-right">
             <div className="text-3xl font-black tabular-nums text-white leading-none">
@@ -377,12 +452,22 @@ export default function SimulationPage() {
         )}
       </div>
 
+      {/* Race Picker */}
+      {sessions.length > 0 && (
+        <RacePicker
+          sessions={sessions}
+          selectedKey={selectedKey}
+          onSelect={handleSelectSession}
+          loadedKeys={loadedKeys}
+        />
+      )}
+
       {/* Session info strip */}
       <div className="mx-4 md:mx-8 mb-3 bg-bg-secondary border border-border rounded-xl px-4 py-2.5 flex flex-wrap gap-5 text-xs">
         {[
-          ["Circuit",  SESSION_META.circuit],
-          ["Date",     SESSION_META.date],
-          ["Winner",   SESSION_META.winner],
+          ["Circuit",   sessionMeta?.circuit ?? data?.name ?? "—"],
+          ["Date",      sessionMeta ? fmtDate(sessionMeta.date) : "—"],
+          ["Winner",    sessionMeta?.winner ?? "—"],
           ["Race time", data ? fmtTime(data.duration_s) : "—"],
         ].map(([label, val]) => (
           <div key={label}>
@@ -396,6 +481,12 @@ export default function SimulationPage() {
             <p className="font-semibold">{Object.keys(data.frames[0]?.positions ?? {}).length || "—"} tracked</p>
           </div>
         )}
+        {sessionMeta && (
+          <div className="flex-1 min-w-[200px]">
+            <p className="text-text-muted uppercase tracking-wider mb-0.5">Race Story</p>
+            <p className="text-text-secondary italic">{sessionMeta.description}</p>
+          </div>
+        )}
       </div>
 
       {/* Loading */}
@@ -403,27 +494,27 @@ export default function SimulationPage() {
         <div className="flex flex-col items-center justify-center flex-1 gap-4 py-16">
           <div className="w-12 h-12 rounded-full border-4 border-f1-red border-t-transparent animate-spin" />
           <div className="text-center max-w-sm">
-            <p className="text-text-secondary text-sm">
-              Fetching race data from OpenF1…
+            <p className="text-text-secondary text-sm font-semibold">
+              {sessionMeta ? `Loading ${sessionMeta.name.replace("2024 ", "")}…` : "Fetching race data…"}
             </p>
             <p className="text-text-muted text-xs mt-1">
-              78 laps of GPS + positions. First load takes ~60–90 s, then cached for 24 h.
+              Fetching GPS telemetry from OpenF1 — first load takes ~60–90 s, then cached for 24 h.
             </p>
             <p className="text-text-muted text-xs mt-1">
-              If there is a live F1 session in progress, OpenF1 restricts historical data access until it ends.
+              If a live F1 session is in progress, OpenF1 may restrict historical data access.
             </p>
           </div>
         </div>
       )}
 
+      {/* Error */}
       {error && !loading && (
         <div className="mx-4 md:mx-8 my-3 bg-red-900/30 border border-red-700 rounded-xl px-4 py-4 text-sm">
           <p className="text-red-300 font-semibold mb-1">Could not load simulation data</p>
           <p className="text-red-400/80 text-xs mb-3">{error}</p>
           {error.toLowerCase().includes("401") || error.toLowerCase().includes("restricted") || error.toLowerCase().includes("live") ? (
             <p className="text-yellow-300/80 text-xs">
-              OpenF1 restricts access to historical session data while a live F1 session is in progress.
-              The data will automatically retry in 5 minutes, or you can refresh the page once the session ends.
+              OpenF1 restricts historical data during a live session. Retry in 5 minutes or after the session ends.
             </p>
           ) : (
             <p className="text-red-400/60 text-xs">OpenF1 may be temporarily unavailable. Refresh to try again.</p>
@@ -435,7 +526,7 @@ export default function SimulationPage() {
       {isFinished && data && (
         <div className="mx-4 md:mx-8 mb-2 bg-yellow-500/10 border border-yellow-500/40 rounded-xl px-4 py-2 text-center">
           <span className="text-yellow-400 font-bold text-sm">🏁 CHEQUERED FLAG — Race complete</span>
-          <span className="text-text-muted text-xs ml-2">P1 {SESSION_META.winner}</span>
+          {sessionMeta && <span className="text-text-muted text-xs ml-2">P1 {sessionMeta.winner}</span>}
         </div>
       )}
 
@@ -443,12 +534,12 @@ export default function SimulationPage() {
       {data && bounds && !loading && (
         <div className="flex flex-col lg:flex-row gap-3 px-4 md:px-8 flex-1 min-h-0">
 
-          {/* LEFT: track map / tab on mobile */}
+          {/* Mobile tab bar */}
           <div className="lg:hidden flex border-b border-border mb-1">
             {(["map", "order"] as const).map(tab => (
               <button key={tab} onClick={() => setActiveTab(tab)}
                 className={`flex-1 py-2 text-xs font-semibold uppercase tracking-wider transition-colors ${activeTab === tab ? "text-f1-red border-b-2 border-f1-red" : "text-text-muted"}`}>
-                {tab === "map" ? "🗺 Track Map" : "🏆 Race Order"}
+                {tab === "map" ? "Track Map" : "Race Order"}
               </button>
             ))}
           </div>
@@ -467,7 +558,7 @@ export default function SimulationPage() {
             />
           </div>
 
-          {/* Race order panel */}
+          {/* Race order */}
           <div
             className={`lg:w-56 bg-bg-secondary border border-border rounded-xl overflow-hidden ${activeTab !== "order" ? "hidden lg:flex lg:flex-col" : "flex flex-col"}`}
             style={{ minHeight: 200 }}
@@ -485,8 +576,6 @@ export default function SimulationPage() {
       {/* Controls */}
       {data && !loading && (
         <div className="mx-4 md:mx-8 my-3 bg-bg-secondary border border-border rounded-xl px-4 py-3 flex flex-wrap items-center gap-3">
-
-          {/* Play / Pause */}
           <button
             onClick={() => setIsPlaying(p => !p)}
             className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-bold transition-colors ${isPlaying ? "bg-yellow-500/20 text-yellow-400" : "bg-green-500/20 text-green-400"}`}
@@ -494,13 +583,11 @@ export default function SimulationPage() {
             {isPlaying ? "⏸ Pause" : "▶ Play"}
           </button>
 
-          {/* Reset */}
           <button onClick={handleReset}
             className="px-3 py-2 rounded-lg text-sm font-semibold bg-bg-tertiary text-text-secondary hover:text-white transition-colors">
             ⏮ Reset
           </button>
 
-          {/* Speed */}
           <div className="flex items-center gap-1">
             <span className="text-text-muted text-xs mr-0.5">Speed:</span>
             {SPEEDS.map(s => (
@@ -511,7 +598,6 @@ export default function SimulationPage() {
             ))}
           </div>
 
-          {/* Progress + time */}
           <div className="flex items-center gap-2 flex-1 min-w-[140px]">
             <input type="range" min={0} max={data.duration_s} step={5}
               value={Math.round(currentT)} onChange={handleSeek}
@@ -521,13 +607,10 @@ export default function SimulationPage() {
             </span>
           </div>
 
-          {/* Lap/pit summary */}
           <div className="hidden md:flex items-center gap-3 text-xs text-text-muted border-l border-border pl-3">
             <span>Lap <span className="text-white font-bold">{currentLap}</span>/{data.total_laps}</span>
             {pitDrivers.size > 0 && (
-              <span className="text-yellow-400">
-                🔧 {pitDrivers.size} in pits
-              </span>
+              <span className="text-yellow-400">🔧 {pitDrivers.size} in pits</span>
             )}
           </div>
         </div>

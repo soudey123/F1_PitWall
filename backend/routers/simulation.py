@@ -1,11 +1,10 @@
 """
 Race Simulation — full race GPS + race positions + pit stops from OpenF1.
-Session 9523 = 2024 Monaco Grand Prix (78 laps, Leclerc wins).
 
-First load: ~90 s while fetching ~2 h of GPS data.  Cached 24 h after that.
-The endpoint returns immediately with {"status":"loading"} on first call while
-a background asyncio task fetches and caches the data.  The frontend polls
-every 5 s until {"status":"ready",...} is returned.
+11 races from the 2024 season are supported. First load of each race takes
+~60–90 s while GPS data is fetched. Results are cached for 24 h.
+The endpoint returns {"status":"loading"} immediately on first call; the
+frontend polls every 5 s until {"status":"ready",...} is returned.
 """
 
 import asyncio
@@ -23,6 +22,36 @@ _in_progress: dict[int, asyncio.Task] = {}
 
 SESSIONS = [
     {
+        "session_key": 9472,
+        "name": "2024 Bahrain Grand Prix",
+        "circuit": "Bahrain International Circuit",
+        "country": "Bahrain",
+        "date": "2024-03-02",
+        "winner": "Max Verstappen",
+        "laps": 57,
+        "description": "Season opener — Verstappen dominates from pole as Red Bull's pace advantage is clear.",
+    },
+    {
+        "session_key": 9488,
+        "name": "2024 Australian Grand Prix",
+        "circuit": "Albert Park Circuit",
+        "country": "Australia",
+        "date": "2024-03-24",
+        "winner": "Carlos Sainz",
+        "laps": 58,
+        "description": "Sainz takes a stunning win as Verstappen retires, ending Red Bull's run of dominance.",
+    },
+    {
+        "session_key": 9507,
+        "name": "2024 Miami Grand Prix",
+        "circuit": "Miami International Autodrome",
+        "country": "United States",
+        "date": "2024-05-05",
+        "winner": "Lando Norris",
+        "laps": 57,
+        "description": "Norris takes his maiden F1 victory in a memorable Miami night race.",
+    },
+    {
         "session_key": 9523,
         "name": "2024 Monaco Grand Prix",
         "circuit": "Circuit de Monaco",
@@ -31,10 +60,107 @@ SESSIONS = [
         "winner": "Charles Leclerc",
         "laps": 78,
         "description": "Leclerc's home race triumph — a masterclass at the tightest street circuit.",
-    }
+    },
+    {
+        "session_key": 9531,
+        "name": "2024 Canadian Grand Prix",
+        "circuit": "Circuit Gilles Villeneuve",
+        "country": "Canada",
+        "date": "2024-06-09",
+        "winner": "George Russell",
+        "laps": 70,
+        "description": "Russell claims his second career win in a race of attrition on the Montreal streets.",
+    },
+    {
+        "session_key": 9558,
+        "name": "2024 British Grand Prix",
+        "circuit": "Silverstone Circuit",
+        "country": "United Kingdom",
+        "date": "2024-07-07",
+        "winner": "Lewis Hamilton",
+        "laps": 52,
+        "description": "Hamilton's final Silverstone win with Mercedes — an emotional home victory.",
+    },
+    {
+        "session_key": 9582,
+        "name": "2024 Dutch Grand Prix",
+        "circuit": "Circuit Zandvoort",
+        "country": "Netherlands",
+        "date": "2024-08-25",
+        "winner": "Lando Norris",
+        "laps": 72,
+        "description": "Norris beats Verstappen on his home turf, closing in on the championship.",
+    },
+    {
+        "session_key": 9590,
+        "name": "2024 Italian Grand Prix",
+        "circuit": "Autodromo Nazionale Monza",
+        "country": "Italy",
+        "date": "2024-09-01",
+        "winner": "Charles Leclerc",
+        "laps": 53,
+        "description": "Leclerc wins the Temple of Speed in a breathtaking Monza race for Ferrari.",
+    },
+    {
+        "session_key": 9598,
+        "name": "2024 Azerbaijan Grand Prix",
+        "circuit": "Baku City Circuit",
+        "country": "Azerbaijan",
+        "date": "2024-09-15",
+        "winner": "Oscar Piastri",
+        "laps": 51,
+        "description": "Piastri takes a dominant win on the Baku streets as McLaren's pace shines.",
+    },
+    {
+        "session_key": 9644,
+        "name": "2024 Las Vegas Grand Prix",
+        "circuit": "Las Vegas Street Circuit",
+        "country": "United States",
+        "date": "2024-11-24",
+        "winner": "Max Verstappen",
+        "laps": 50,
+        "description": "Verstappen wins under the Las Vegas lights to edge closer to sealing the title.",
+    },
+    {
+        "session_key": 9662,
+        "name": "2024 Abu Dhabi Grand Prix",
+        "circuit": "Yas Marina Circuit",
+        "country": "United Arab Emirates",
+        "date": "2024-12-08",
+        "winner": "Max Verstappen",
+        "laps": 58,
+        "description": "Season finale at Yas Marina — Verstappen closes out a dominant championship year.",
+    },
 ]
 
 RACE_CONFIG = {
+    9472: {
+        "race_start_approx": "2024-03-02T15:00:00Z",
+        "race_end_approx":   "2024-03-02T17:30:00Z",
+        "outline_driver": 16,
+        "outline_start":  "2024-03-02T15:00:00Z",
+        "outline_end":    "2024-03-02T15:04:00Z",
+        "featured_drivers": [1, 11, 16, 55, 4, 81],
+        "starting_grid": {},
+    },
+    9488: {
+        "race_start_approx": "2024-03-24T04:00:00Z",
+        "race_end_approx":   "2024-03-24T06:30:00Z",
+        "outline_driver": 16,
+        "outline_start":  "2024-03-24T04:00:00Z",
+        "outline_end":    "2024-03-24T04:04:00Z",
+        "featured_drivers": [1, 11, 16, 55, 4, 81],
+        "starting_grid": {},
+    },
+    9507: {
+        "race_start_approx": "2024-05-05T20:00:00Z",
+        "race_end_approx":   "2024-05-05T22:30:00Z",
+        "outline_driver": 4,
+        "outline_start":  "2024-05-05T20:00:00Z",
+        "outline_end":    "2024-05-05T20:04:00Z",
+        "featured_drivers": [1, 11, 16, 55, 4, 81],
+        "starting_grid": {},
+    },
     9523: {
         "race_start_approx": "2024-05-26T13:00:00Z",
         "race_end_approx":   "2024-05-26T15:30:00Z",
@@ -48,7 +174,70 @@ RACE_CONFIG = {
              3: 12, 14: 13,  2: 14, 77: 15, 31: 16,
             24: 17, 27: 18, 20: 19, 11: 20,
         },
-    }
+    },
+    9531: {
+        "race_start_approx": "2024-06-09T18:00:00Z",
+        "race_end_approx":   "2024-06-09T20:30:00Z",
+        "outline_driver": 63,
+        "outline_start":  "2024-06-09T18:00:00Z",
+        "outline_end":    "2024-06-09T18:04:00Z",
+        "featured_drivers": [1, 16, 55, 4, 63, 44],
+        "starting_grid": {},
+    },
+    9558: {
+        "race_start_approx": "2024-07-07T14:00:00Z",
+        "race_end_approx":   "2024-07-07T16:30:00Z",
+        "outline_driver": 44,
+        "outline_start":  "2024-07-07T14:00:00Z",
+        "outline_end":    "2024-07-07T14:04:00Z",
+        "featured_drivers": [1, 16, 4, 44, 63, 81],
+        "starting_grid": {},
+    },
+    9582: {
+        "race_start_approx": "2024-08-25T13:00:00Z",
+        "race_end_approx":   "2024-08-25T15:30:00Z",
+        "outline_driver": 4,
+        "outline_start":  "2024-08-25T13:00:00Z",
+        "outline_end":    "2024-08-25T13:04:00Z",
+        "featured_drivers": [1, 16, 55, 4, 81, 63],
+        "starting_grid": {},
+    },
+    9590: {
+        "race_start_approx": "2024-09-01T13:00:00Z",
+        "race_end_approx":   "2024-09-01T15:30:00Z",
+        "outline_driver": 16,
+        "outline_start":  "2024-09-01T13:00:00Z",
+        "outline_end":    "2024-09-01T13:04:00Z",
+        "featured_drivers": [1, 16, 55, 4, 81, 63],
+        "starting_grid": {},
+    },
+    9598: {
+        "race_start_approx": "2024-09-15T11:00:00Z",
+        "race_end_approx":   "2024-09-15T13:30:00Z",
+        "outline_driver": 81,
+        "outline_start":  "2024-09-15T11:00:00Z",
+        "outline_end":    "2024-09-15T11:04:00Z",
+        "featured_drivers": [1, 16, 55, 4, 81, 63],
+        "starting_grid": {},
+    },
+    9644: {
+        "race_start_approx": "2024-11-24T06:00:00Z",
+        "race_end_approx":   "2024-11-24T08:30:00Z",
+        "outline_driver": 1,
+        "outline_start":  "2024-11-24T06:00:00Z",
+        "outline_end":    "2024-11-24T06:04:00Z",
+        "featured_drivers": [1, 16, 55, 4, 81, 63],
+        "starting_grid": {},
+    },
+    9662: {
+        "race_start_approx": "2024-12-08T13:00:00Z",
+        "race_end_approx":   "2024-12-08T15:30:00Z",
+        "outline_driver": 1,
+        "outline_start":  "2024-12-08T13:00:00Z",
+        "outline_end":    "2024-12-08T13:04:00Z",
+        "featured_drivers": [1, 16, 55, 4, 81, 63],
+        "starting_grid": {},
+    },
 }
 
 TEAM_COLOURS = {
