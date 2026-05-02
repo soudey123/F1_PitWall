@@ -27,6 +27,7 @@ interface PitStop {
 }
 
 interface SimulationData {
+  status?: string;
   session_key: number;
   name: string;
   t0_iso: string;
@@ -244,13 +245,44 @@ export default function SimulationPage() {
 
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // ── Fetch ──────────────────────────────────────────────────────────────────
+  // ── Fetch (with polling while backend builds the cache) ────────────────────
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
   useEffect(() => {
-    fetch("/api/simulation/race/9523")
-      .then(r => { if (!r.ok) throw new Error(`${r.status}`); return r.json() as Promise<SimulationData>; })
-      .then(d => { setData(d); setCurrentT(0); })
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setLoading(false));
+    let cancelled = false;
+
+    const attempt = () => {
+      fetch("/api/simulation/race/9523")
+        .then(r => { if (!r.ok) throw new Error(`${r.status}`); return r.json() as Promise<SimulationData>; })
+        .then(d => {
+          if (cancelled) return;
+          if (d.status === "loading") return; // keep polling
+          if (d.status === "error") {
+            setError((d as unknown as { detail?: string }).detail ?? "Failed to load simulation data");
+            setLoading(false);
+            if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
+            return;
+          }
+          setData(d);
+          setCurrentT(0);
+          setLoading(false);
+          if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
+        })
+        .catch((e: Error) => {
+          if (cancelled) return;
+          setError(e.message);
+          setLoading(false);
+          if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
+        });
+    };
+
+    attempt();
+    pollRef.current = setInterval(attempt, 5000);
+
+    return () => {
+      cancelled = true;
+      if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
+    };
   }, []);
 
   // ── Playback ───────────────────────────────────────────────────────────────
