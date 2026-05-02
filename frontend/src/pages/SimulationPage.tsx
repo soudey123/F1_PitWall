@@ -321,7 +321,7 @@ export default function SimulationPage() {
   const SESSION_META = { circuit: "Circuit de Monaco", date: "26 May 2024", winner: "Charles Leclerc", laps: 78 };
 
   return (
-    <div className="flex flex-col min-h-full bg-bg-primary text-text-primary select-none">
+    <div className="flex flex-col min-h-full text-text-primary select-none">
 
       {/* Header */}
       <div className="px-4 pt-5 pb-2 md:px-8 flex items-end justify-between">

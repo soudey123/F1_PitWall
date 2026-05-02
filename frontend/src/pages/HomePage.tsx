@@ -97,7 +97,7 @@ export default function HomePage() {
   const countdown = useCountdown(next?.start_time ?? null);
 
   return (
-    <div className="min-h-screen bg-bg-primary text-white pb-24 md:pb-8">
+    <div className="min-h-screen text-white pb-24 md:pb-8">
       {/* Hero */}
       <section className="pt-12 pb-8 px-6 text-center">
         <motion.h1
