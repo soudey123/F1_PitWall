@@ -13,6 +13,7 @@ from fastapi import APIRouter, Request, HTTPException
 
 from cache import cache
 from config import OPENF1_BASE_URL
+from gps_disk_cache import save as disk_save, load as disk_load, list_cached as disk_list
 from openf1_auth import auth_headers
 
 router = APIRouter()
@@ -484,13 +485,27 @@ async def _build_and_cache(session_key: int, client) -> None:
             "lap_timestamps": lap_timestamps,
         }
 
-        cache.set(cache_key, payload, ttl=86400)
+        cache.set(cache_key, payload, ttl=86400 * 7)
+        disk_save(session_key, payload)  # persist to disk so restarts are instant
 
     except Exception as e:
         # Store error so frontend can surface it; 5 min TTL so it retries automatically
         cache.set(cache_key, {"status": "error", "detail": str(e)}, ttl=300)
     finally:
         _in_progress.pop(session_key, None)
+
+
+def preload_from_disk() -> int:
+    """Load all disk-cached GPS payloads into memory. Called at startup."""
+    loaded = 0
+    for sk in disk_list():
+        cache_key = f"sim_v4:{sk}"
+        if cache.get(cache_key) is None:
+            payload = disk_load(sk)
+            if payload and payload.get("status") == "ready":
+                cache.set(cache_key, payload, ttl=86400 * 7)
+                loaded += 1
+    return loaded
 
 
 # ── Routes ────────────────────────────────────────────────────────────────────

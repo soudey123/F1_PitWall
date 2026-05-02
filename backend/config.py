@@ -20,8 +20,10 @@ JOLPICA_BASE_URL = "https://api.jolpi.ca/ergast/f1"
 
 # Cache TTLs in seconds
 LIVE_CACHE_TTL = 5
-SCHEDULE_CACHE_TTL = 300
-DRIVERS_CACHE_TTL = 60
-HISTORY_CACHE_TTL = 86400  # 24 hours — historical data never changes
+SCHEDULE_CACHE_TTL = 3600       # 1 hour — schedule/race data
+DRIVERS_CACHE_TTL = 3600        # 1 hour
+HISTORY_CACHE_TTL = 86400       # 24 hours — historical data never changes
+WIKI_TEAMS_CACHE_TTL = 86400    # 24 hours — team/driver rosters change once a season
+WIKI_DRIVER_CACHE_TTL = 604800  # 7 days — career stats are permanent history
 
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")

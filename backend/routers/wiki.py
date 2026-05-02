@@ -3,22 +3,15 @@ import asyncio
 from fastapi import APIRouter, Request
 
 from cache import cache
-from config import DRIVERS_CACHE_TTL, SCHEDULE_CACHE_TTL
-from data.teams import TEAMS, TEAM_BY_CONSTRUCTOR_ID
+from config import WIKI_TEAMS_CACHE_TTL, WIKI_DRIVER_CACHE_TTL
+from data.teams import TEAMS
 from services import jolpica
 
 router = APIRouter()
 
 
-def _map_driver_to_team(driver: dict, results_by_driver: dict) -> str:
-    """Find the constructor a driver raced for most recently."""
-    did = driver.get("driverId", "")
-    return results_by_driver.get(did, "")
-
-
 @router.get("/wiki/teams")
 async def get_teams(request: Request):
-    """Return all 10 team metadata entries with current-season driver rosters."""
     cache_key = "wiki:teams"
     cached = cache.get(cache_key)
     if cached:
@@ -26,13 +19,14 @@ async def get_teams(request: Request):
 
     try:
         client = request.app.state.http_client
-        # Use driver standings — includes constructor info for ALL drivers, not just winners
+
+        # Fetch drivers + standings in parallel
         drivers_raw, standings_raw = await asyncio.gather(
             jolpica.get_current_drivers(client),
             jolpica.get_driver_standings(client, "current"),
         )
 
-        # Build driver→constructor map from standings (covers every driver, not just race winners)
+        # Primary map: standings (has constructor per driver who has raced)
         driver_team_map: dict[str, str] = {}
         for entry in standings_raw:
             did = entry.get("Driver", {}).get("driverId", "")
@@ -40,7 +34,38 @@ async def get_teams(request: Request):
             if did and constructors:
                 driver_team_map[did] = constructors[-1].get("constructorId", "")
 
-        # Enrich drivers with team metadata
+        # Fallback: for drivers missing from standings (no races yet this season),
+        # look them up individually via the constructors endpoint — run concurrently.
+        missing = [
+            d.get("driverId", "")
+            for d in drivers_raw
+            if d.get("driverId") and d.get("driverId") not in driver_team_map
+        ]
+
+        if missing:
+            async def _lookup(did: str) -> tuple[str, str]:
+                try:
+                    resp = await client.get(
+                        f"https://api.jolpi.ca/ergast/f1/current/drivers/{did}/constructors.json",
+                        timeout=8.0,
+                    )
+                    resp.raise_for_status()
+                    ctors = (
+                        resp.json()
+                        .get("MRData", {})
+                        .get("ConstructorTable", {})
+                        .get("Constructors", [])
+                    )
+                    return did, ctors[-1].get("constructorId", "") if ctors else ""
+                except Exception:
+                    return did, ""
+
+            results = await asyncio.gather(*[_lookup(d) for d in missing])
+            for did, cid in results:
+                if cid:
+                    driver_team_map[did] = cid
+
+        # Bucket drivers by team
         drivers_by_team: dict[str, list[dict]] = {t["constructor_id"]: [] for t in TEAMS}
         for driver in drivers_raw:
             did = driver.get("driverId", "")
@@ -57,16 +82,13 @@ async def get_teams(request: Request):
                     "url": driver.get("url", ""),
                 })
 
-        # Build response
-        teams_out = []
-        for team in TEAMS:
-            teams_out.append({
-                **team,
-                "drivers": drivers_by_team.get(team["constructor_id"], []),
-            })
+        teams_out = [
+            {**team, "drivers": drivers_by_team.get(team["constructor_id"], [])}
+            for team in TEAMS
+        ]
 
         result = {"teams": teams_out}
-        cache.set(cache_key, result, SCHEDULE_CACHE_TTL)
+        cache.set(cache_key, result, WIKI_TEAMS_CACHE_TTL)
         return result
 
     except Exception as e:
@@ -78,7 +100,6 @@ async def get_teams(request: Request):
 
 @router.get("/wiki/driver/{driver_id}")
 async def get_driver_profile(driver_id: str, request: Request):
-    """Fetch career stats for a single driver."""
     cache_key = f"wiki:driver:{driver_id}"
     cached = cache.get(cache_key)
     if cached:
@@ -125,7 +146,7 @@ async def get_driver_profile(driver_id: str, request: Request):
             "teams": sorted(teams_raced),
             "career_span": f"{min(seasons)}–{max(seasons)}" if seasons else "–",
         }
-        cache.set(cache_key, profile, SCHEDULE_CACHE_TTL)
+        cache.set(cache_key, profile, WIKI_DRIVER_CACHE_TTL)
         return profile
 
     except Exception as e:
