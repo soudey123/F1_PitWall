@@ -51,7 +51,7 @@ function useParticleCanvas() {
     const sparks: Spark[] = [];
 
     function spawnSpark() {
-      const W = canvas.width, H = canvas.height;
+      const W = canvas!.width, H = canvas!.height;
       sparks.push({
         x:       W * (0.1 + Math.random() * 0.8),
         y:       H * (0.45 + Math.random() * 0.4),
@@ -93,7 +93,7 @@ function useParticleCanvas() {
     function tick() {
       raf = requestAnimationFrame(tick);
       frame++;
-      const W = canvas.width, H = canvas.height;
+      const W = canvas!.width, H = canvas!.height;
 
       // 1. Solid background (cleared fresh — so checker opacity is accurate)
       ctx.fillStyle = "rgb(8,2,2)";

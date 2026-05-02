@@ -17,5 +17,5 @@ cd backend
 pip install -r requirements.txt -q
 
 # ── 3. Start the FastAPI server (serves both API + built frontend) ────────────
-echo "Starting server on port 8080..."
-exec uvicorn main:app --host 0.0.0.0 --port 8080
+echo "Starting server on port 5000..."
+exec uvicorn main:app --host 0.0.0.0 --port 5000
